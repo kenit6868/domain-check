@@ -77,7 +77,7 @@ describe('login routing and dashboard', () => {
   it('shows a protected dashboard at root without a login button', async () => {
     const restore = installApiMock((config) => { if (config.url === '/me') return me; throw new Error('Unexpected request') })
     renderApp()
-    expect(await screen.findByRole('heading', { name: 'Chào Operator' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Thống kê của tôi' })).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
     expect(screen.queryByRole('link', { name: 'Đăng nhập bằng Telegram' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Người dùng' })).not.toBeInTheDocument()
@@ -86,7 +86,7 @@ describe('login routing and dashboard', () => {
   it('redirects an authenticated visitor from login to dashboard', async () => {
     const restore = installApiMock(() => me)
     renderApp('/login')
-    expect(await screen.findByRole('heading', { name: 'Chào Operator' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Thống kê của tôi' })).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
     restore()
   })
@@ -94,7 +94,7 @@ describe('login routing and dashboard', () => {
     const restore = installApiMock(() => ({ ...me, status: 'pending', permissions: [] }))
     renderApp('/login')
     expect(await screen.findByRole('heading', { name: 'Tài khoản đang chờ duyệt' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Chào Operator' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Thống kê của tôi' })).not.toBeInTheDocument()
     restore()
   })
   it('shows session errors without treating an outage as anonymous', async () => {

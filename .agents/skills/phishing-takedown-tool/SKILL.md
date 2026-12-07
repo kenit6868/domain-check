@@ -5,6 +5,8 @@ description: Develop or review domain checks, defensive takedown reporting, evid
 
 # Domain Check web workflows
 
+Dashboard reviews must distinguish period outcomes, current all-date failed/unknown delivery backlog, today-only actionable review queues and service heartbeat. Aggregate saved state only; never probe/sync/reconcile while reading. FILLED forms do not prove submission; SUBMITTED does not prove takedown. Keep cross-owner summaries free of URLs, recipients, bodies, tokens and artifact references. Roster search/sort runs before SQL pagination; activity totals must include records beyond detail caps. Share worker-health cache with shell and use permission-scoped dashboard keys. Preserve URL filters across reload/Back while effective scopes remain server-authorized.
+
 Read AGENTS.md first. The supported product is backend FastAPI/workers and
 frontend React. Streamlit/desktop/old CLI and JSON worker/review/mail caches
 were retired by explicit user instruction. Do not restore old-only features.

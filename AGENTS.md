@@ -1,5 +1,7 @@
 # Domain Check Tool — hướng dẫn dự án
 
+- 2026-12-07 — Dashboard separates period results/current backlog/service heartbeat, URL-backed filters and explicit return from selected user to all. SQL roster search/sort before paging; full activity totals independent of bounded details. Chart uses one unit, accessible value selection and daily table. Form FILLED is not submission/takedown; preserve owner/permission/day boundaries. See docs/technical-guide.md#dashboard-statistics.
+
 - 2026-11-10 — Quick Report giữ danh sách cuộn và bố cục cũ; tải dữ liệu gần
   viewport, nội dung đối chiếu tự hiện, draft tối đa 2 request đồng thời.
   Netcraft gộp tối đa 50 ID/request chạy lần lượt theo client/

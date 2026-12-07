@@ -1,5 +1,20 @@
 # Web operation guide
 
+## Dashboard statistics
+
+Dashboard requires `dashboard.view`; system scope additionally requires `dashboard.view_all`.
+Roles keep their existing explicit grants. System summaries never grant access to another owner's workflow.
+
+- Filters (`scope`, `days`, `feature`, `user_id`, roster `search`/`sort`/`offset`) live in the URL. F5/Back restores them; revoked permissions force own scope and a new cache key. **Quay lại toàn hệ thống** clears user/search and retains range/workflow; **Đặt lại bộ lọc** restores the default 7-day scope.
+- **Kết quả trong kỳ:** successful checks use saved business dates. `checked_urls` is distinct requested URLs across the range, `check_runs` counts successful check records. Per-day unique counts may sum to more than the range unique count; cross-owner per-user counts may also overlap. SMTP counts each delivery once at its first successful checkpoint in viewer timezone, never retries. Cloudflare/Netcraft count current `SUBMITTED` records by their saved business day, not the timestamp of provider acceptance; `ALREADY_SUBMITTED`/`UNKNOWN` are excluded.
+- Form metrics count tasks with business dates in the range and their current FILLED state. They do not prove tabs opened or forms submitted. Dashboard only projects state/date, never task payload/token/body.
+- **Cần xử lý hiện tại:** review/provider-reply queues use today's saved actionable state, regardless of the selected period. Failed/unknown deliveries include all dates for reconciliation, not an automatic resend queue. Dashboard does not change or recover them.
+- **Công việc đang hoạt động:** Quick Report, Check Domain, browser evidence, Domain Worker and Cloudflare. Full queued/running/paused totals are separate from at most 20 job details + 20 CF batch details. Job items processed include failures/reviews/exclusions; completion is not success. Roster search escapes literal `%`/`_`, sorting happens before the 50-row pagination, and ties use name/id.
+- Chart shows one metric/unit at a time, a numeric axis and selectable bars with exact accessible values. Zero data is explicit; daily table is available. Today uses one daily total because source workflows do not have a consistent hourly history. No unverified success percentage/growth is shown.
+- Worker health shares the shell's permission-scoped query and refreshes every 15 seconds. Dashboard aggregates refresh every 30 seconds in visible tabs. Health is independent of owner/range filters and does not report host CPU/RAM. Stale summaries remain visible with their timestamp when refresh fails; changed filters do not reuse the previous filter's result.
+
+Deployment needs BE + FE. No new migration, package, env value or RBAC rollout is required. Use the aaPanel deployment procedure after active jobs are safe to drain; this source change itself does not authorize a live restart.
+
 The supported source trees are backend/ and frontend/. There is no desktop/Streamlit application, legacy JSON worker, root Python CLI or PyInstaller build. The implemented web menus define product scope.
 
 ## Install and run

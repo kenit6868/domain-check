@@ -12,7 +12,7 @@ from domaincheck.api.dependencies import current_user, get_db_session
 from domaincheck.application.dashboard import overview
 from domaincheck.infrastructure.db.models import (
     Artifact, AuditEvent, CaseSource, Check, CloudflareRecord, Delivery, DeliveryAttempt,
-    Job, JobItem, Permission, PreviewPlan, ReviewCase, Role, RolePermission, SenderAccount, Target, User,
+    Job, JobItem, Permission, PreviewPlan, ProviderSubmission, ReviewCase, ReviewSnapshot, Role, RolePermission, SenderAccount, Target, User,
 )
 from domaincheck.infrastructure.db.session import Database
 from domaincheck.main import create_app
@@ -127,6 +127,137 @@ class DashboardTests(IsolatedAsyncioTestCase):
         self.actor.permissions = frozenset({'dashboard.view_all'})
         with self.assertRaises(PermissionError): await overview(self.session, self.actor)
 
+    async def test_unique_urls_differ_from_runs_and_daily_sum(self):
+        source = self.checks[0]
+        self.session.add(Check(owner_user_id=self.a.id, actor_user_id=self.a.id, target_id=source.target_id,
+            requested_url=source.requested_url, workflow='domain_worker', workflow_key=uuid4().hex,
+            domain=source.domain, business_day=self.today - timedelta(days=1), timezone='Asia/Bangkok',
+            engine_version='test', status='succeeded', result={}))
+        await self.session.flush()
+        data = await overview(self.session, self.actor, days=7, now=self.now)
+        self.assertEqual(data['metrics']['checked_urls'], 1)
+        self.assertEqual(data['metrics']['check_runs'], 2)
+        self.assertEqual(sum(point['checked_urls'] for point in data['trend']), 2)
+        self.assertEqual(sum(point['check_runs'] for point in data['trend']), 2)
+        today = await overview(self.session, self.actor, days=1, now=self.now)
+        self.assertEqual(today['metrics']['check_runs'], 1)
+
+    async def test_all_job_types_progress_and_full_counts_survive_list_limit(self):
+        self.actor.permissions |= {'quick_report.view', 'check_domain.view'}
+        for index in range(25):
+            job = Job(owner_user_id=self.a.id, actor_user_id=self.a.id, job_type='quick_report',
+                state='queued', business_day=self.today, timezone='Asia/Bangkok')
+            self.session.add(job)
+            await self.session.flush()
+            for n, state in enumerate(('succeeded', 'failed', 'unknown', 'pending')):
+                self.session.add(JobItem(owner_user_id=self.a.id, job_id=job.id,
+                    item_identity=str(n), input_index=n, state=state))
+        await self.session.flush()
+        data = await overview(self.session, self.actor, now=self.now)
+        self.assertEqual(data['activity']['queued_jobs'], 25)
+        self.assertEqual(len(data['workers']), 20)
+        self.assertTrue(data['workers_truncated'])
+        self.assertEqual(data['workers'][0]['completed'], 3)
+        self.assertEqual(data['workers'][0]['failed'], 1)
+        self.assertEqual(data['workers'][0]['unknown'], 1)
+        self.assertEqual(data['workers'][0]['href'], '/quick-report')
+        self.assertNotIn('private-', str(data))
+        filtered = await overview(self.session, self.actor, feature='domain_worker', now=self.now)
+        self.assertEqual(filtered['activity']['active_jobs'], 0)
+
+    async def test_user_search_sort_pagination_and_selected_identity(self):
+        self.actor.permissions |= {'dashboard.view_all'}
+        self.session.add_all([User(display_name=f'Roster {n:03}', status='active', timezone='Asia/Bangkok') for n in range(55)])
+        self.session.add(User(display_name='Literal %_ name', status='active', timezone='Asia/Bangkok'))
+        await self.session.flush()
+        page = await overview(self.session, self.actor, scope='all', search='Roster', offset=50, now=self.now)
+        self.assertEqual(page['users_filtered_total'], 55)
+        self.assertEqual(len(page['users']), 5)
+        literal = await overview(self.session, self.actor, scope='all', search='%_', now=self.now)
+        self.assertEqual(literal['users_filtered_total'], 1)
+        selected = await overview(self.session, self.actor, scope='all', user_id=self.b.id, now=self.now)
+        self.assertEqual(selected['selected_user'], {'id': str(self.b.id), 'name': self.b.display_name})
+        self.assertEqual(selected['users'][0]['cloudflare_submitted'], 1)
+        self.assertEqual(selected['users'][0]['active_jobs'], 1)
+        for key in ('cloudflare_submitted', 'active_jobs'):
+            ranked = await overview(self.session, self.actor, scope='all', sort=key, search='Dashboard ', now=self.now)
+            self.assertEqual(ranked['users'][0]['id'], str(self.b.id))
+        with self.assertRaises(ValueError): await overview(self.session, self.actor, scope='all', user_id=uuid4(), now=self.now)
+        with self.assertRaises(ValueError): await overview(self.session, self.actor, sort='invalid', now=self.now)
+
+    async def test_forms_and_netcraft_are_separate_from_confirmed_email(self):
+        self.actor.permissions |= {'quick_report.view'}
+        artifact = await self.session.scalar(select(Artifact).where(Artifact.owner_user_id == self.a.id))
+        for state in ('SUBMITTED', 'UNKNOWN'):
+            self.session.add(ProviderSubmission(owner_user_id=self.a.id, actor_user_id=self.a.id,
+                check_id=self.checks[1].id, provider='netcraft', business_day=self.today, url_hash=uuid4().hex,
+                state=state, revision=1, payload_artifact_id=artifact.id, fingerprint='a'*64,
+                profile_version=1, expires_at=self.now + timedelta(hours=1)))
+        for index, state in enumerate(('CREATED', 'FILLED', 'FAILED')):
+            self.session.add(ReviewSnapshot(owner_user_id=self.a.id, feature='form_task', context_key=str(index),
+                business_day=self.today, sanitized_state={'state': state, 'payload': {'secret': 'DO_NOT_EXPOSE'}}))
+        self.session.add(ReviewSnapshot(owner_user_id=self.b.id, feature='form_task', context_key='other',
+            business_day=self.today, sanitized_state={'state': 'FILLED'}))
+        await self.session.flush()
+        data = await overview(self.session, self.actor, feature='quick_report', days=1, now=self.now)
+        self.assertEqual(data['metrics']['netcraft_submitted'], 1)
+        self.assertEqual(data['metrics']['forms_created'], 3)
+        self.assertEqual(data['metrics']['forms_filled'], 1)
+        self.assertNotIn('sent_emails', data['metrics'])
+        self.assertNotIn('DO_NOT_EXPOSE', str(data))
+
+    async def test_audit_independent_permissions_and_actor_names(self):
+        self.session.add(AuditEvent(owner_user_id=self.b.id, actor_user_id=self.b.id, action='jobs.create',
+            resource_type='job', outcome='accepted', occurred_at=self.now, metadata_allowlist={'secret': 'DO_NOT_EXPOSE'}, request_id='fixture'))
+        await self.session.flush()
+        self.actor.permissions |= {'dashboard.view_all', 'audit_logs.view'}
+        hidden = await overview(self.session, self.actor, scope='all', now=self.now)
+        self.assertFalse(hidden['events'])
+        self.actor.permissions |= {'audit_logs.view_all'}
+        shown = await overview(self.session, self.actor, scope='all', now=self.now)
+        self.assertEqual(shown['events'][0]['actor_name'], self.b.display_name)
+        self.assertNotIn('DO_NOT_EXPOSE', str(shown))
+
+    async def test_cloudflare_phase_counts_and_timezone_boundaries(self):
+        self.actor.permissions |= {'dashboard.view_all'}
+        for i, phase in enumerate(('CHECKING', 'SEND_QUEUED', 'PAUSED', 'WAITING_FOR_SESSION')):
+            self.session.add(ReviewSnapshot(owner_user_id=self.b.id, feature='cloudflare_worker', context_key=f'batch-{i}',
+                business_day=self.today, sanitized_state={'phase': phase, 'urls': ['PRIVATE_URL'], 'record_ids': [],
+                    'heartbeat': 'invalid' if i == 0 else self.now.isoformat()}))
+        await self.session.flush()
+        data = await overview(self.session, self.actor, scope='all', user_id=self.b.id, days=1, now=self.now)
+        self.assertEqual(data['activity'], {'active_jobs': 5, 'queued_jobs': 1, 'running_jobs': 2, 'paused_jobs': 2})
+        self.assertEqual(data['users'][0]['queued_jobs'], 1)
+        self.assertEqual(data['users'][0]['running_jobs'], 2)
+        self.assertEqual(data['users'][0]['paused_jobs'], 2)
+        self.assertTrue(next(row for row in data['workers'] if row['state'] == 'CHECKING')['stale'])
+        self.assertNotIn('PRIVATE_URL', str(data))
+        # Midnight Bangkok changes the calendar range even though UTC is still the previous day.
+        self.assertEqual(str(data['start']), '2026-10-19')
+
+    async def test_roster_aggregation_has_constant_query_count_and_is_read_only(self):
+        from sqlalchemy import event
+        from time import perf_counter
+        self.actor.permissions |= {'dashboard.view_all'}
+        statements = []
+        def capture(conn, cursor, statement, parameters, context, executemany): statements.append(statement)
+        event.listen(self.db.engine.sync_engine, 'before_cursor_execute', capture)
+        try:
+            started = perf_counter()
+            await overview(self.session, self.actor, scope='all', now=self.now)
+            small_count = len(statements)
+            self.session.add_all([User(display_name=f'Load {n}', status='active', timezone='Asia/Bangkok') for n in range(100)])
+            await self.session.flush()
+            statements.clear()
+            data = await overview(self.session, self.actor, scope='all', now=self.now)
+            self.assertEqual(len(statements), small_count)
+            self.assertLess(small_count, 50)
+            self.assertEqual(len(data['users']), 50)
+            self.assertTrue(all(sql.lstrip().upper().startswith('SELECT') for sql in statements))
+            print(f'Dashboard fixture: {small_count} queries, two summaries + 100-user insert {perf_counter() - started:.3f}s')
+        finally:
+            event.remove(self.db.engine.sync_engine, 'before_cursor_execute', capture)
+
     async def test_api_validates_scope_and_returns_no_store(self):
         app = create_app(Settings(_env_file=None))
         app.state.clock = SimpleNamespace(now=lambda: self.now)
@@ -142,6 +273,8 @@ class DashboardTests(IsolatedAsyncioTestCase):
                 self.assertEqual((await client.get('/api/v1/dashboard?scope=all')).status_code, 403)
                 self.assertEqual((await client.get('/api/v1/dashboard?days=100')).status_code, 422)
                 self.assertEqual((await client.get('/api/v1/dashboard?user_id=invalid')).status_code, 422)
+                self.assertEqual((await client.get('/api/v1/dashboard?sort=invalid')).status_code, 422)
+                self.assertEqual((await client.get('/api/v1/dashboard?search=' + 'x'*101)).status_code, 422)
         finally:
             await app.state.database.dispose()
             await app.state.redis.aclose()

@@ -62,6 +62,8 @@ CLI quản trị còn được hỗ trợ: `python -m domaincheck.cli sync-rbac`
 
 Dashboard theo quyền; Check Domain; Quick Report; Domain Worker; Cloaking Review; Domain Evidence Review; Cloudflare Worker; Check Link Status; Phản hồi NCC; Cấu hình mail; Audit Log; quản lý người dùng/role. Không khôi phục menu chỉ có ở bản cũ như Lead Triage, thống kê IMAP legacy, brand scan hoặc case-log CSV.
 
+Dashboard tách kết quả trong kỳ, việc cần xử lý hiện tại và dịch vụ xử lý. Admin có thể tìm/sắp xếp người dùng, bấm **Xem thống kê**, rồi **Quay lại toàn hệ thống**; bộ lọc lưu trên URL, giữ được khi F5/Back. Chart chọn một chỉ số mỗi lần, chạm/chọn cột để xem giá trị và mở bảng theo ngày để đối chiếu. URL duy nhất khác lượt kiểm tra; form đã điền không xác nhận đã gửi. Xem định nghĩa tại [technical guide](docs/technical-guide.md#dashboard-statistics).
+
 Cloudflare Worker chống trùng URL đã gửi trong ngày theo múi giờ tài khoản. Sang ngày mới, URL được kiểm tra mới. Nút **Xóa cache kiểm tra hôm nay** bắt đầu lại cache chống trùng của ngày hiện tại, cho phép kiểm tra và xác nhận gửi lại; lịch sử report vẫn được giữ nguyên. Các URL đang gửi hoặc chưa rõ kết quả vẫn bị khóa để đối soát. Cloudflare có thể tiếp tục từ chối report trùng theo chính sách riêng của nhà cung cấp.
 
 Quick Report chỉ dùng email WHOIS được ghi rõ là contact abuse của registrar;

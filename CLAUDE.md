@@ -1,5 +1,7 @@
 # Implementation notes
 
+Dashboard (2026-12-07): keep own/all permission checks and permission-scoped FE cache keys. Period results use saved business dates for checks/provider submissions/forms, first successful SMTP checkpoint in viewer timezone for email. Current delivery backlog spans all dates; actionable review/reply queues remain today-only. Never infer takedown or manual form submission from FILLED/EXCHANGED. User roster search/sort must operate in SQL before pagination, with constant query count across roster sizes. Full activity counts must not derive from truncated detail lists. Shared worker health query is independent of selected owner/range and does not measure VPS CPU/RAM. Dashboard reads cannot probe, sync mail, reconcile or mutate job/ledger state.
+
 The supported application is backend FastAPI/SQLAlchemy workers and frontend React. Desktop/Streamlit, navigation/helpers/launcher, JSON worker/review queues and root wrappers were retired on 2026-10-18. The user explicitly chose the implemented web feature set; do not restore missing desktop features during cleanup.
 
 Shared checking, browser/cloaking, mail parsing/formatting and Cloudflare code belongs to domaincheck.engine. Always import it by its full package namespace, including child-process adapters. No backend/compat, root source fallback, top-level force-include or desktop launcher is supported. Hatch builds src/domaincheck only.

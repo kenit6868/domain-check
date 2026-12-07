@@ -1,0 +1,23 @@
+[
+  {
+    "role": "admin",
+    "width": 1440,
+    "overflow": false,
+    "page_errors": [],
+    "passed": true
+  },
+  {
+    "role": "admin",
+    "width": 390,
+    "overflow": false,
+    "page_errors": [],
+    "passed": true
+  },
+  {
+    "role": "user",
+    "width": 390,
+    "overflow": false,
+    "page_errors": [],
+    "passed": true
+  }
+]
