@@ -1,5 +1,5 @@
 import { ForbiddenPage } from '../../components/shared/StatusPage'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/shared/Button'
@@ -32,7 +32,8 @@ export function DomainWorkerPage() {
   const canView = me.permissions.includes('domain_worker.view')
   const workspaceKey = ['domain-worker-workspace', me.id]
   const workspace = useQuery({ queryKey: workspaceKey, enabled: canView,
-    queryFn: ({ signal }) => getWorkerWorkspace(signal), refetchInterval: 2000 })
+    queryFn: ({ signal }) => getWorkerWorkspace(signal),
+    refetchInterval: ({ state }) => state.data?.phase === 'precheck' || state.data?.phase === 'sending' ? 2000 : 30000 })
   const day = workspace.data?.business_day
   const requestedId = search.get('batch') || sessionStorage.getItem(key) || ''
   const selectedHistory = historySelection?.id === requestedId && historySelection.day === day
@@ -69,6 +70,16 @@ export function DomainWorkerPage() {
   const operation = useQuery({ queryKey, enabled: canView && Boolean(id), queryFn: ({ signal }) => getPrecheck(id, signal),
     select: (data) => ({ ...data, is_current_day: data.is_current_day && (!day || data.business_day === day) }),
     refetchInterval: (query) => query.state.data && active.has(query.state.data.state) ? 2000 : 30000 })
+  const operationState = operation.data?.state
+  const previousOperation = useRef<{ id: string; running: boolean } | null>(null)
+  useEffect(() => {
+    const previous = previousOperation.current
+    const running = operationState !== undefined && active.has(operationState)
+    previousOperation.current = canView && operationState !== undefined ? { id, running } : null
+    if (canView && operationState !== undefined && previous?.id === id && previous.running && !running) {
+      void client.invalidateQueries({ queryKey: ['domain-worker-workspace', me.id] }, { cancelRefetch: false })
+    }
+  }, [canView, client, id, me.id, operationState])
   const control = useMutation({ mutationFn: (action: 'stop' | 'resume' | 'retry') => controlPrecheck(id, action,
     operation.data?.checks.filter((item) => item.status === 'failed').map((item) => item.item_id)),
     onSuccess: (data) => { client.setQueryData(queryKey, data); void client.invalidateQueries({ queryKey: workspaceKey }) } })

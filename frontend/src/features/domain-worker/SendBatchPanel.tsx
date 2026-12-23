@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '../../components/shared/Button'
 import type { Me } from '../auth/types'
@@ -18,11 +18,27 @@ export function SendBatchPanel({ sourceId, me, readOnly = false, sendJobId = nul
   const [confirmed, setConfirmed] = useState(false)
   const [startedId, setStartedId] = useState('')
   const summaryKey = ['domain-worker-send-summary', me.id, sourceId]
-  const summary = useQuery({ queryKey: summaryKey, enabled: !readOnly, queryFn: ({ signal }) => getSendSummary(sourceId, signal), refetchInterval: 5000 })
+  const summary = useQuery({ queryKey: summaryKey, enabled: !readOnly, queryFn: ({ signal }) => getSendSummary(sourceId, signal),
+    refetchInterval: ({ state }) => {
+      const currentId = sendJobId || startedId || state.data?.send_job_id
+      const currentJob = currentId ? client.getQueryData<Awaited<ReturnType<typeof getSendJob>>>(['domain-worker-send', me.id, currentId]) : undefined
+      return currentJob && active.has(currentJob.state) ? 5000 : 30000
+    } })
   const id = sendJobId || startedId || summary.data?.send_job_id || ''
   const jobKey = ['domain-worker-send', me.id, id]
   const job = useQuery({ queryKey: jobKey, enabled: Boolean(id), queryFn: ({ signal }) => getSendJob(id, signal),
     refetchInterval: (query) => query.state.data && active.has(query.state.data.state) ? 2000 : false })
+  const jobState = job.data?.state
+  const previousJob = useRef<{ id: string; running: boolean } | null>(null)
+  useEffect(() => {
+    const previous = previousJob.current
+    const running = jobState !== undefined && active.has(jobState)
+    previousJob.current = jobState !== undefined ? { id, running } : null
+    if (jobState !== undefined && previous?.id === id && previous.running && !running) {
+      void client.invalidateQueries({ queryKey: ['domain-worker-workspace', me.id] }, { cancelRefetch: false })
+      if (!readOnly) void client.invalidateQueries({ queryKey: ['domain-worker-send-summary', me.id, sourceId] }, { cancelRefetch: false })
+    }
+  }, [client, id, jobState, me.id, readOnly, sourceId])
   const start = useMutation({ mutationFn: () => startSendBatch(sourceId, batchSize, minutes * 60, confirmed),
     onMutate: () => { client.setQueryData(['domain-worker-workspace', me.id], (old: Record<string, unknown> | undefined) => old ? { ...old, locked: true, phase: 'sending', current_id: sourceId } : old) },
     onSuccess: (data) => { setStartedId(data.id); setConfirmed(false)

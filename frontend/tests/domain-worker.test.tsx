@@ -87,10 +87,15 @@ it('drops yesterday URL and saved selection but allows explicitly opening histor
 })
 
 it('clears the displayed completed precheck when workspace rolls into the next day', async () => {
+  vi.useFakeTimers()
   let nextDay = false
+  let workspaceReads = 0
   const restore = installApiMock((config) => {
     if (config.url === '/me') return me
-    if (config.url === '/domain-worker/workspace') return { business_day: nextDay ? '2026-10-18' : '2026-10-17', current_id: nextDay ? null : operationId, send_job_id: null, phase: 'idle', locked: false, history: [{ ...historyEntry, business_day: '2026-10-17', send_job_id: null, send_state: null }] }
+    if (config.url === '/domain-worker/workspace') {
+      workspaceReads += 1
+      return { business_day: nextDay ? '2026-10-18' : '2026-10-17', current_id: nextDay ? null : operationId, send_job_id: null, phase: 'idle', locked: false, history: [{ ...historyEntry, business_day: '2026-10-17', send_job_id: null, send_state: null }] }
+    }
     if (config.url === '/domain-worker/accounts') return accounts
     if (config.url === '/domain-worker/readiness') return { ready: true, missing: [] }
     if (config.url === `/domain-worker/prechecks/${operationId}`) return { ...operation, business_day: '2026-10-17', is_current_day: !nextDay }
@@ -98,12 +103,18 @@ it('clears the displayed completed precheck when workspace rolls into the next d
   })
   try {
     view()
-    await screen.findByLabelText('Tiến trình precheck')
+    await act(async () => { await vi.waitFor(() => { expect(workspaceReads).toBe(1) }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(screen.getByLabelText('Tiến trình precheck')).toBeVisible()
     nextDay = true
-    await waitFor(() => { expect(screen.queryByLabelText('Tiến trình precheck')).not.toBeInTheDocument() }, { timeout: 5000 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(workspaceReads).toBe(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(25000) })
+    expect(workspaceReads).toBe(2)
+    expect(screen.queryByLabelText('Tiến trình precheck')).not.toBeInTheDocument()
     expect(sessionStorage.getItem(key)).toBeNull()
     expect(screen.getByLabelText('Danh sách URL')).toBeEnabled()
-  } finally { restore() }
+  } finally { cleanup(); vi.useRealTimers(); restore() }
 })
 
 it('pauses and restores a job, resumes it, then permanently stops without offering resume or retry', async () => {

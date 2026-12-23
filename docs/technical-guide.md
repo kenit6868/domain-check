@@ -1,5 +1,7 @@
 # Web operation guide
 
+Domain Worker refreshes workspace every 2 seconds during precheck or send and every 30 seconds otherwise. The editable send summary refreshes every 5 seconds during an active send and every 30 seconds otherwise. Observed job completion or pause refreshes the related queries immediately, as do existing job controls. Work started in another tab while this tab is idle is picked up on the next workspace refresh. Worker health retains its 15-second interval.
+
 ## Dashboard statistics
 
 Dashboard requires `dashboard.view`; system scope additionally requires `dashboard.view_all`.
